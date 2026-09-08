@@ -82,8 +82,16 @@ const getOfflinePortfolioAnswer = (question) => {
     ].join('\n');
   }
 
-  if (text.includes('skill')) {
-    return 'Pratik works across frontend, backend, databases, and tooling, including React, Next.js, Node.js, Express.js, TypeScript, MongoDB, SQL, Git, GitHub, Postman, and VS Code.';
+  if (/\b(skill|skills|tech|technology|technologies|tech stack|programming language|framework|database|tool|tools)\b/.test(text)) {
+    return [
+      'Pratik knows the following technologies:',
+      '',
+      '**Frontend:** HTML5, CSS3, JavaScript ES6+, TypeScript, React.js, Next.js, Tailwind CSS, Responsive Design, Framer Motion',
+      '**Backend and APIs:** Node.js, Express.js, RESTful APIs, JWT Authentication, Socket.io, BullMQ, Redis, Nodemailer',
+      '**Databases:** PostgreSQL, MySQL, MongoDB, SQL, Schema Design, Query Optimization, Indexing, Normalization',
+      '**Tools and Platforms:** Git, GitHub, Postman, VS Code, Firebase, Vercel, Render, Google Cloud, Expo, CI/CD, Chrome Extension Development',
+      '**SEO and Web Quality:** On-page SEO, Local SEO/GEO, Metadata Optimization, Performance-minded UI Implementation'
+    ].join('\n\n');
   }
 
   if (text.includes('experience')) {
@@ -103,27 +111,6 @@ const getOfflinePortfolioAnswer = (question) => {
     '',
     'The assistant backend is not reachable right now, so this is a local fallback response. Restart the dev server with `npm run dev` from the portfolio folder to enable full AI responses.'
   ].join('\n');
-};
-
-const SourceList = ({ sources = [] }) => {
-  const uniqueSources = [...new Map(sources.map((source) => [source.source, source])).values()];
-
-  if (uniqueSources.length === 0) {
-    return null;
-  }
-
-  return (
-    <div className="mt-3 flex flex-wrap gap-2">
-      {uniqueSources.map((source) => (
-        <span
-          key={source.source}
-          className="rounded-full border border-blue-500/25 bg-blue-500/10 px-2.5 py-1 text-[11px] font-medium text-blue-300"
-        >
-          Source: {source.source}
-        </span>
-      ))}
-    </div>
-  );
 };
 
 const ProjectCards = ({ cards = [] }) => {
@@ -782,7 +769,6 @@ const PortfolioAssistant = () => {
                             </div>
                           )}
                           {message.role === 'assistant' && <ProjectCards cards={message.projectCards} />}
-                          {message.role === 'assistant' && <SourceList sources={message.sources} />}
                         </div>
                       </div>
                     ))}
