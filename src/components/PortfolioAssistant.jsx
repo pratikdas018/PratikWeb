@@ -27,6 +27,12 @@ import {
 } from '../services/portfolioAssistantApi';
 
 const STORAGE_KEY = 'pratik-portfolio-assistant-history';
+const WELCOME_SESSION_KEY = 'pratik-portfolio-assistant-welcomed';
+const WELCOME_MESSAGE = [
+  "Hello, welcome to Pratik Chandra Das's portfolio! I'm Pratik's AI Assistant.",
+  '',
+  'I can help you explore Pratik\'s experience, skills, projects, education, resume, and contact details. Ask me anything about his work.'
+].join('\n');
 
 const fallbackSuggestions = [
   'Tell me about yourself',
@@ -282,6 +288,28 @@ const PortfolioAssistant = () => {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-20)));
   }, [messages]);
+
+  useEffect(() => {
+    if (sessionStorage.getItem(WELCOME_SESSION_KEY)) {
+      return undefined;
+    }
+
+    const welcomeTimer = window.setTimeout(() => {
+      setMessages((current) => {
+        if (current.some((message) => message.content.includes("I'm Pratik's AI Assistant"))) {
+          return current;
+        }
+
+        return [...current, createMessage('assistant', WELCOME_MESSAGE)];
+      });
+      setActiveMode('voice');
+      setIsOpen(true);
+      speak(WELCOME_MESSAGE);
+      sessionStorage.setItem(WELCOME_SESSION_KEY, 'true');
+    }, 900);
+
+    return () => window.clearTimeout(welcomeTimer);
+  }, [speak]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -653,7 +681,10 @@ const PortfolioAssistant = () => {
             <div className="grid h-[42px] grid-cols-2 border-b border-white/30 bg-[#1a1a19]">
               <button
                 type="button"
-                onClick={() => setActiveMode('voice')}
+                onClick={() => {
+                  setActiveMode('voice');
+                  speak(WELCOME_MESSAGE);
+                }}
                 className={`inline-flex items-center justify-center gap-2 border-b-2 text-sm font-semibold transition-colors ${
                   activeMode === 'voice'
                     ? 'border-red-500 bg-red-500/5 text-red-500'
