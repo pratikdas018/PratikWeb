@@ -27,7 +27,7 @@ import {
 } from '../services/portfolioAssistantApi';
 
 const STORAGE_KEY = 'pratik-portfolio-assistant-history';
-const WELCOME_SESSION_KEY = 'pratik-portfolio-assistant-welcomed';
+const WELCOME_STORAGE_KEY = 'pratik-portfolio-assistant-welcomed';
 const WELCOME_MESSAGE = [
   "Hello, welcome to Pratik Chandra Das's portfolio! I'm Pratik's AI Assistant.",
   '',
@@ -69,6 +69,13 @@ const getSpeechRecognition = () => window.SpeechRecognition || window.webkitSpee
 
 const getOfflinePortfolioAnswer = (question) => {
   const text = question.toLowerCase();
+
+  // Keep narrow yes/no technology questions narrow, even when the API is offline.
+  // This also handles imperfect voice transcripts such as "does boutique know...".
+  if (/\b(postgresql|postgres)\b/.test(text)
+    && /\b(know|knows|use|uses|work(?:s)? with|familiar|experience)\b/.test(text)) {
+    return 'Yes. PostgreSQL is explicitly listed in Pratik\'s technical skills.';
+  }
 
   if (text.includes('snapscroll')) {
     return [
@@ -290,26 +297,32 @@ const PortfolioAssistant = () => {
   }, [messages]);
 
   useEffect(() => {
-    if (sessionStorage.getItem(WELCOME_SESSION_KEY)) {
+    if (localStorage.getItem(WELCOME_STORAGE_KEY)) {
+      return undefined;
+    }
+
+    // Migrate existing saved chats so an old welcome message is never spoken again.
+    if (messages.some((message) => message.content === WELCOME_MESSAGE)) {
+      localStorage.setItem(WELCOME_STORAGE_KEY, 'true');
       return undefined;
     }
 
     const welcomeTimer = window.setTimeout(() => {
+      localStorage.setItem(WELCOME_STORAGE_KEY, 'true');
       setMessages((current) => {
-        if (current.some((message) => message.content.includes("I'm Pratik's AI Assistant"))) {
+        if (current.some((message) => message.content === WELCOME_MESSAGE)) {
           return current;
         }
 
-        return [...current, createMessage('assistant', WELCOME_MESSAGE)];
+        return [...current, createMessage('assistant', WELCOME_MESSAGE, { isWelcome: true })];
       });
       setActiveMode('voice');
       setIsOpen(true);
       speak(WELCOME_MESSAGE);
-      sessionStorage.setItem(WELCOME_SESSION_KEY, 'true');
     }, 900);
 
     return () => window.clearTimeout(welcomeTimer);
-  }, [speak]);
+  }, [messages, speak]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -347,7 +360,7 @@ const PortfolioAssistant = () => {
       projectCards: []
     });
     const history = messages
-      .filter((message) => message.content.trim())
+      .filter((message) => message.content.trim() && !message.isWelcome && message.content !== WELCOME_MESSAGE)
       .slice(-10)
       .map(({ role, content }) => ({ role, content }));
     let assistantText = '';
@@ -539,6 +552,9 @@ const PortfolioAssistant = () => {
   };
 
   const startRecording = async () => {
+    // Never let a previous assistant reply talk over the user's next question.
+    window.speechSynthesis?.cancel();
+
     if (startBrowserSpeechRecognition()) {
       return;
     }
@@ -683,7 +699,6 @@ const PortfolioAssistant = () => {
                 type="button"
                 onClick={() => {
                   setActiveMode('voice');
-                  speak(WELCOME_MESSAGE);
                 }}
                 className={`inline-flex items-center justify-center gap-2 border-b-2 text-sm font-semibold transition-colors ${
                   activeMode === 'voice'
