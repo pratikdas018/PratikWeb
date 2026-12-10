@@ -8,8 +8,8 @@ export default {
   theme: {
     extend: {
       colors: {
-        primary: "#3b82f6",
-        dark: "#000000",
+        primary: "rgb(var(--accent-rgb) / <alpha-value>)",
+        dark: "#101217",
         light: "#ffffff",
       },
     },

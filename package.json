@@ -4,11 +4,19 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "sync:assistant": "node scripts/sync-assistant-knowledge.mjs",
+    "predev": "npm run sync:assistant",
+    "prebuild": "npm run sync:assistant",
     "dev": "node scripts/dev.mjs",
     "dev:frontend": "vite",
-    "build": "vite build",
+    "build": "vite build --configLoader runner",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test test/*.test.mjs",
+    "verify": "npm run lint && npm test && npm run build",
+    "build:review": "vite build --configLoader runner --mode review --outDir dist-review",
+    "test:browser": "npm run build:review && node scripts/assistant-browser-review.mjs",
+    "check:live": "node scripts/check-deployment.mjs"
   },
   "dependencies": {
     "@emailjs/browser": "^4.4.1",
@@ -35,5 +43,8 @@
     "postcss": "^8.5.6",
     "tailwindcss": "^3.4.19",
     "vite": "^7.2.4"
+  },
+  "engines": {
+    "node": "22.x"
   }
 }

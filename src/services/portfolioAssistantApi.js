@@ -1,103 +1,55 @@
-const API_BASE_URL = import.meta.env.VITE_CHAT_API_URL || '/api';
+import { readAssistantStream } from './assistantStream';
+import { resolveAssistantApiUrl } from '../lib/assistantConfig';
 
-const parseSsePayload = (line) => {
-  if (!line.startsWith('data: ')) {
-    return null;
-  }
+const API_BASE_URL = resolveAssistantApiUrl(import.meta.env.VITE_CHAT_API_URL);
 
-  try {
-    return JSON.parse(line.slice(6));
-  } catch {
-    return null;
-  }
-};
+async function withDeadline(signal, milliseconds, operation) {
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal.reason);
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(() => controller.abort(new DOMException('The request timed out.', 'TimeoutError')), milliseconds);
+  try { return await operation(controller.signal); }
+  finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
+}
 
-const handleSseEvent = (rawEvent, handlers) => {
-  const lines = rawEvent.split('\n');
-  const eventName = lines.find((line) => line.startsWith('event: '))?.slice(7);
-  const payload = parseSsePayload(lines.find((line) => line.startsWith('data: ')) || '');
-
-  if (!eventName || !payload) {
-    return;
-  }
-
-  if (eventName === 'delta') {
-    handlers.onDelta(payload.text || '');
-  } else if (eventName === 'metadata') {
-    handlers.onMetadata(payload);
-  } else if (eventName === 'done') {
-    handlers.onDone(payload);
-  } else if (eventName === 'error') {
-    handlers.onError(payload.message || 'Assistant error');
-  }
-};
-
-export const fetchSuggestions = async () => {
-  const response = await fetch(`${API_BASE_URL}/suggestions`);
-
-  if (!response.ok) {
-    throw new Error('Unable to load suggestions');
-  }
-
-  const data = await response.json();
-  return data.suggestions || [];
-};
-
-export const streamPortfolioChat = async ({ message, history, onDelta, onMetadata, onDone, onError, signal }) => {
-  const response = await fetch(`${API_BASE_URL}/chat`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ message, history }),
-    signal
-  });
-
-  if (!response.ok || !response.body) {
-    throw new Error('Unable to connect to portfolio assistant');
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  const handlers = { onDelta, onMetadata, onDone, onError };
-
-  while (true) {
-    const { value, done } = await reader.read();
-
-    if (done) {
-      break;
-    }
-
-    buffer += decoder.decode(value, { stream: true });
-    const events = buffer.split('\n\n');
-    buffer = events.pop() || '';
-
-    for (const rawEvent of events) {
-      handleSseEvent(rawEvent, handlers);
-    }
-  }
-
-  if (buffer.trim()) {
-    handleSseEvent(buffer, handlers);
-  }
-};
-
-export const transcribePortfolioVoice = async ({ audioBlob, signal }) => {
-  const response = await fetch(`${API_BASE_URL}/voice/transcribe`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': audioBlob.type || 'audio/webm'
-    },
-    body: audioBlob,
-    signal
-  });
-
+async function checkResponse(response) {
+  if (response.ok) return response;
   const data = await response.json().catch(() => ({}));
+  throw new Error(data?.error?.message || 'Unable to connect to the portfolio assistant.');
+}
 
-  if (!response.ok) {
-    throw new Error(data?.error?.message || 'Unable to transcribe voice');
-  }
+export const fetchSuggestions = ({ signal } = {}) => withDeadline(signal, 10000, async (requestSignal) => {
+  const response = await checkResponse(await fetch(`${API_BASE_URL}/suggestions`, { signal: requestSignal }));
+  const data = await response.json();
+  return Array.isArray(data.suggestions) ? data.suggestions.filter((item) => typeof item === 'string').slice(0, 10) : [];
+});
 
-  return data.transcript || '';
-};
+export const streamPortfolioChat = ({ message, history, mode = 'chat', signal, ...handlers }) => withDeadline(signal, 60000, async (requestSignal) => {
+  const response = await checkResponse(await fetch(`${API_BASE_URL}/chat`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message, history, mode, isFinal: true }), signal: requestSignal,
+  }));
+  await readAssistantStream(response, handlers);
+});
+
+export const transcribePortfolioVoice = ({ audioBlob, signal }) => withDeadline(signal, 45000, async (requestSignal) => {
+  const response = await checkResponse(await fetch(`${API_BASE_URL}/voice/transcribe`, {
+    method: 'POST', headers: { 'Content-Type': audioBlob.type || 'audio/webm' },
+    body: audioBlob, signal: requestSignal,
+  }));
+  const data = await response.json();
+  if (typeof data.transcript !== 'string' || !data.transcript.trim()) throw new Error('No speech was detected. Please try again.');
+  return data.transcript.trim();
+});
+
+export const fetchPortfolioSpeech = ({ text, style = 'lively', signal }) => withDeadline(signal, 18000, async (requestSignal) => {
+  const response = await checkResponse(await fetch(`${API_BASE_URL}/voice/speak`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, style }), signal: requestSignal,
+  }));
+  if (!response.headers.get('content-type')?.startsWith('audio/')) throw new Error('No speech audio was returned.');
+  const audio = await response.blob();
+  if (!audio.size) throw new Error('No speech audio was returned.');
+  return audio;
+});
