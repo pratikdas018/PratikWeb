@@ -4,12 +4,12 @@ import { answerPortfolioQuestion, sourcesForContext, normalizeSpokenQuestion, vo
 import { streamPortfolioChat } from '../services/portfolioAssistantApi';
 
 const STORAGE_KEY = 'pratik-portfolio-assistant-history-v2';
-const WELCOME = "Hi! I'm Pratik's portfolio assistant. Ask me about his projects, technologies, experience, education, or anything else in his professional background.";
+export const WELCOME = '**Welcome! I’m Pratik’s AI guide.** Want a quick picture of his experience, projects, or tech stack? Ask me anything, or start with a question below.';
 const makeMessage = (role, content, extras = {}) => ({ id: crypto.randomUUID(), role, content, ...extras });
 const loadHistory = () => {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-    return Array.isArray(saved) ? saved.filter((item) => item && typeof item.id === 'string' && typeof item.content === 'string' && ['user', 'assistant'].includes(item.role)).slice(-20).map((item) => ({ ...item, sources: Array.isArray(item.sources) ? item.sources : [], projectCards: Array.isArray(item.projectCards) ? item.projectCards : [] })) : [];
+    return Array.isArray(saved) ? saved.filter((item) => item && !item.isWelcome && typeof item.id === 'string' && typeof item.content === 'string' && ['user', 'assistant'].includes(item.role)).slice(-20).map((item) => ({ ...item, sources: Array.isArray(item.sources) ? item.sources : [], projectCards: Array.isArray(item.projectCards) ? item.projectCards : [] })) : [];
   } catch { return []; }
 };
 
@@ -18,6 +18,7 @@ export function usePortfolioChat() {
   const [isStreaming, setIsStreaming] = useState(false);
   const messagesRef = useRef(messages);
   const requestRef = useRef(null);
+  const welcomeShownRef = useRef(false);
 
   const updateMessages = useCallback((updater) => {
     const next = typeof updater === 'function' ? updater(messagesRef.current) : updater;
@@ -80,6 +81,10 @@ export function usePortfolioChat() {
     cancel(); updateMessages([]);
     try { localStorage.setItem(STORAGE_KEY, '[]'); } catch { /* Storage is optional. */ }
   }, [cancel, updateMessages]);
-  const welcome = useCallback(() => { if (!messagesRef.current.length) updateMessages([makeMessage('assistant', WELCOME, { isWelcome: true })]); }, [updateMessages]);
+  const welcome = useCallback(() => {
+    if (welcomeShownRef.current) return;
+    welcomeShownRef.current = true;
+    updateMessages((items) => [...items.filter((item) => !item.isWelcome), makeMessage('assistant', WELCOME, { isWelcome: true })]);
+  }, [updateMessages]);
   return { messages, isStreaming, send, cancel, clear, welcome };
 }

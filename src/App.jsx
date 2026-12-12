@@ -1,15 +1,16 @@
 import { Suspense, lazy, useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, MotionConfig, useMotionValue, useTransform, useSpring } from 'framer-motion';
-import confetti from 'canvas-confetti';
 import { Github, ExternalLink, Briefcase, Code2, Database, Layout, Server, X, ArrowUp, CheckCircle, AlertCircle, Star, Users, GitPullRequest, CalendarDays, BadgeCheck, BookOpen, Flame } from 'lucide-react';
 import { Navbar, Hero, About, Projects, ContactForm, Footer } from './components/PortfolioPresentation';
+import TechnologyEcosystem from './components/TechnologyEcosystemDeferred';
+import AssistantLauncher from './components/AssistantLauncher';
 import { useTheme } from './hooks/useTheme';
 import { CERTIFICATIONS, SKILLS, EDUCATION, PROJECTS, EXPERIENCE } from './data/portfolio';
+import { contactMailto, contactTemplateParams } from './lib/contact';
 import { SiC, SiCplusplus, SiJavascript, SiNextdotjs, SiTypescript, SiReact, SiHtml5, SiCss, SiNodedotjs, SiExpress, SiMongodb, SiPostgresql, SiGit, SiGithub, SiPostman, SiFirebase, SiVercel, SiRender, SiGooglecloud, SiExpo } from 'react-icons/si';
 
 // --- Data Configuration ---
 
-const PortfolioAssistant = lazy(() => import('./components/PortfolioAssistant'));
 const GitHubCalendar = lazy(() => import('react-github-calendar').then((module) => ({ default: module.GitHubCalendar })));
 
 const NAV_LINKS = [
@@ -645,33 +646,42 @@ const Certifications = () => {
 const Contact = ({ showToast }) => {
   const form = useRef();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [emailFallback, setEmailFallback] = useState('');
 
   const sendEmail = async (event) => {
     event.preventDefault();
     if (isSubmitting) return;
     const formData = new FormData(form.current);
-    const email = formData.get('user_email');
+    const details = {
+      name: String(formData.get('user_name') || ''),
+      email: String(formData.get('user_email') || ''),
+      message: String(formData.get('message') || ''),
+    };
+    const email = details.email.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       showToast('Please enter a valid email address.', 'error');
       return;
     }
     setIsSubmitting(true);
+    setEmailFallback('');
     try {
       const { default: emailjs } = await import('@emailjs/browser');
-      await emailjs.sendForm(EMAILJS_SERVICE_ID, EMAILJS_CONTACT_TEMPLATE_ID, form.current, EMAILJS_PUBLIC_KEY);
+      await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_CONTACT_TEMPLATE_ID, contactTemplateParams(details), { publicKey: EMAILJS_PUBLIC_KEY });
       showToast('Message sent successfully!', 'success');
       if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const { default: confetti } = await import('canvas-confetti');
         confetti({ particleCount: 65, spread: 65, origin: { y: 0.65 } });
       }
       form.current.reset();
-    } catch {
-      showToast('Unable to send. Please try again or email me directly.', 'error');
+    } catch (error) {
+      console.warn('Contact delivery failed', { status: error?.status || 'network' });
+      setEmailFallback(contactMailto(details));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  return <ContactForm formRef={form} onSubmit={sendEmail} isSubmitting={isSubmitting} />;
+  return <ContactForm formRef={form} onSubmit={sendEmail} isSubmitting={isSubmitting} emailFallback={emailFallback} onInput={() => setEmailFallback('')} />;
 };
 
 const Toast = ({ message, type, onClose }) => (
@@ -726,6 +736,7 @@ function App() {
         <main id="main-content">
           <Hero projectCount={PROJECTS.length} />
           <Experience />
+          <TechnologyEcosystem projects={PROJECTS} />
           <Projects projects={PROJECTS} />
           <About projectCount={PROJECTS.length} />
           <Skills />
@@ -735,9 +746,7 @@ function App() {
           <Contact showToast={showToast} />
         </main>
         <Footer />
-        <Suspense fallback={null}>
-          <PortfolioAssistant />
-        </Suspense>
+        <AssistantLauncher />
 
         <AnimatePresence>
           {toast.show && (

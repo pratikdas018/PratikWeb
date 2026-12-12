@@ -16,6 +16,8 @@ React portfolio for Pratik Chandra Das with a lazy-loaded chat and voice assista
 
 The chatbot is mounted in `src/components/PortfolioAssistant.jsx` and uses `src/services/portfolioAssistantApi.js` for streamed API calls.
 
+On a new visit, the assistant opens with a short welcome and suggested questions. Dismissing it keeps it closed for the rest of that browser tab's session; visitors can reopen it from the launcher.
+
 Portfolio facts live in `src/data/portfolio.js`. The page, local fallback answers, and backend snapshot use this same data. After editing profile facts, projects, skills, experience, education, or certifications, run `npm run sync:assistant`. This updates `../portfolio-assistant-backend/knowledge/portfolio.json` and the generated answering helper. Sync also runs before `npm run dev` and `npm run build` when the sibling backend exists. Deploy the generated backend files with backend changes; an isolated frontend build does not update an already deployed API.
 
 Both chat and voice keep conversation context. Direct factual questions use verified data; detailed questions go through the AI API with that data as context. If the API or model fails, the assistant uses the same current portfolio facts locally. Unknown personal details are explicitly marked as undocumented.
@@ -44,13 +46,19 @@ Backend responsibilities live in the separate sibling project:
 ../portfolio-assistant-backend
 ```
 
+## Contact form
+
+The form sends directly through EmailJS using the configured service and template in `src/App.jsx`. Its template parameters include `user_name`, `user_email`, `message`, `reply_to`, and `to_email`. Configure the EmailJS template recipient as `developedwithpratik@gmail.com`, and use `{{reply_to}}` for replies. If direct delivery fails, the form preserves the visitor's text and offers a prefilled email they can send from their own email app; opening that draft does not send it automatically.
+
+If you see a delivery error, check that the EmailJS service is connected, the template is active, and the browser's Network response from EmailJS identifies the failure. Confirm the production website origin is allowed in your EmailJS account. A browser mock verifies the success and failure UI paths, but only a real test from your own account can confirm inbox delivery. [EmailJS contact form documentation](https://www.emailjs.com/docs/tutorial/creating-contact-form/)
+
 ## Local Setup
 
 Frontend:
 
 ```bash
-npm install
-cp .env.example .env
+npm ci
+# Copy .env.example to .env only if you do not already have a local .env.
 npm run dev
 ```
 
@@ -58,10 +66,8 @@ Backend:
 
 ```bash
 cd ../portfolio-assistant-backend
-npm install
-cp .env.example .env
-docker compose up -d
-npm run ingest
+npm ci
+# Keep your existing .env; use .env.example only as a template.
 npm run dev
 ```
 
@@ -72,7 +78,7 @@ Open `http://localhost:5173`.
 Frontend:
 
 ```text
-VITE_CHAT_API_URL=http://localhost:8080/api
+VITE_CHAT_API_URL=/api
 ```
 
 Backend variables are documented in `../portfolio-assistant-backend/README.md`.

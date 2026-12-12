@@ -12,6 +12,7 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const root = path.resolve(process.env.REVIEW_DIST_PATH || 'dist-review');
 const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'pratik-assistant-review-'));
 const requests = []; let behavior = 'ok'; let transcriptions = 0;
+let contactBehavior = 'failure'; const contactRequests = [];
 const speechRequests = []; let speechBehavior = 'ok';
 const event = (name, payload) => `event: ${name}\r\ndata: ${JSON.stringify(payload)}\r\n\r\n`;
 const server = http.createServer(async (req, res) => {
@@ -37,6 +38,11 @@ const server = http.createServer(async (req, res) => {
       const answer = body.mode === 'voice' ? voicePortfolioAnswer(result, PORTFOLIO) : result.answer;
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
       res.write(event('metadata', metadata));
+      if (behavior === 'progressive') {
+        res.write(event('delta', { text: answer }));
+        const timer = setTimeout(() => res.end(event('done', metadata)), 1200);
+        res.once('close', () => clearTimeout(timer)); return;
+      }
       if (behavior === 'slow') {
         const timer = setTimeout(() => res.end(event('delta', { text: 'STALE ANSWER' }) + event('done', metadata)), 900);
         res.once('close', () => clearTimeout(timer)); return;
@@ -55,7 +61,7 @@ const server = http.createServer(async (req, res) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const chromePath = process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/usr/bin/google-chrome');
-const chrome = spawn(chromePath, ['--headless=new', '--disable-gpu', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${temporary}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
+const chrome = spawn(chromePath, ['--headless=new', '--disable-gpu', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${temporary}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
 let chromeError;
 chrome.on('error', (error) => { chromeError = error; });
 let socket;
@@ -89,6 +95,8 @@ const revoke=URL.revokeObjectURL.bind(URL);URL.revokeObjectURL=(url)=>{window.__
 window.Audio=class{constructor(src){this.src=src;this.playbackRate=1;}play(){if(window.__blockAudio)return Promise.reject(new DOMException('Autoplay blocked','NotAllowedError'));window.__audioPlays.push({src:this.src,rate:this.playbackRate});if(!window.__holdAudio)this.timer=setTimeout(()=>this.onended?.(),100);return Promise.resolve();}pause(){window.__audioPauses++;clearTimeout(this.timer);}removeAttribute(){}};
 class Recognition {start(){window.__recognition=this;window.__recognitionStarts++;}stop(){queueMicrotask(()=>this.onend?.());}abort(){}emit(text,final){const r=[{transcript:text}];r.isFinal=final;this.onresult?.({results:[r]});}end(){this.onend?.();}error(value){this.onerror?.({error:value});}}
 window.SpeechRecognition=Recognition;
+window.__micLevel=0;
+window.AudioContext=class{constructor(){this.state='running';}createMediaStreamSource(){return{connect(){},disconnect(){}};}createAnalyser(){return{fftSize:2048,getFloatTimeDomainData(samples){samples.fill(window.__micLevel);},disconnect(){}};}resume(){return Promise.resolve();}close(){this.state='closed';return Promise.resolve();}};
 window.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
 Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{getVoices:()=>[{name:'Local English',lang:'en-IN'},{name:'Microsoft Natural English',lang:'en-US'}],cancel(){},speak(utterance){window.__speech.push(utterance.text);window.__deliveries.push({rate:utterance.rate,pitch:utterance.pitch,voice:utterance.voice?.name});setTimeout(()=>utterance.onend?.(),10);}}});
 Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{async getUserMedia(){if(window.__micMode==='denied')throw new DOMException('Denied','NotAllowedError');if(window.__micMode==='pending')await new Promise(r=>window.__resolveMic=r);return{getTracks:()=>[{stop(){window.__tracksStopped++;}}]};}}});
@@ -106,6 +114,21 @@ try {
     if (message.method === 'Runtime.exceptionThrown') exceptions.push(message.params.exceptionDetails.text);
     if (message.method === 'Fetch.requestPaused') {
       const url = message.params.request.url;
+      if (url.startsWith('https://api.emailjs.com/api/v1.0/email/send') && contactBehavior === 'success') {
+        if (message.params.request.method === 'POST') contactRequests.push(message.params.request);
+        send('Fetch.fulfillRequest', {
+          requestId: message.params.requestId,
+          responseCode: 200,
+          responseHeaders: [
+            { name: 'Access-Control-Allow-Origin', value: origin },
+            { name: 'Access-Control-Allow-Methods', value: 'POST, OPTIONS' },
+            { name: 'Access-Control-Allow-Headers', value: 'content-type' },
+            { name: 'Content-Type', value: 'text/plain' },
+          ],
+          body: Buffer.from('OK').toString('base64'),
+        }, message.sessionId).catch(() => {});
+        return;
+      }
       const method = url.startsWith(origin) || url.startsWith('data:') ? 'Fetch.continueRequest' : 'Fetch.failRequest';
       send(method, { requestId: message.params.requestId, ...(method === 'Fetch.failRequest' ? { errorReason: 'BlockedByClient' } : {}) }, message.sessionId).catch(() => {});
     }
@@ -117,6 +140,79 @@ try {
   await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await call('Page.navigate', { url: origin });
   await waitFor(`!!document.querySelector('.assistant-launcher')`);
+  await waitFor(`!!document.querySelector('#assistant-input')`);
+  await waitFor(`parseFloat(getComputedStyle(document.querySelector('.assistant-panel')).opacity) > 0.98`);
+  assert.match(await evaluate(`document.querySelector('.assistant-message.is-welcome')?.innerText || ''`), /Pratik’s AI guide/);
+  const welcomeCapture = await call('Page.captureScreenshot', { format: 'png' });
+  await fs.writeFile(path.join(temporary, 'welcome-desktop.png'), Buffer.from(welcomeCapture.data, 'base64'));
+  await click('[aria-label="Close assistant"]');
+  console.log('PASS assistant opens with a welcome on a new visit and can be dismissed');
+  assert.match(await evaluate(`document.querySelector('.navigation-contact').getAttribute('href')`), /^https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&to=developedwithpratik%40gmail\.com$/);
+  assert.match(await evaluate(`document.querySelector('.contact-form-icon').getAttribute('href')`), /^https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&to=developedwithpratik%40gmail\.com$/);
+  assert.equal(await evaluate(`document.querySelector('.portrait-label').innerText`), 'FULL STACK ENGINEER.');
+  assert.equal(await evaluate(`!!document.querySelector('.toolkit-track')`), false);
+  assert.equal(await evaluate(`document.querySelectorAll('#ecosystem .ecosystem-cluster').length`), 6);
+  assert.equal(await evaluate(`document.querySelectorAll('#ecosystem [data-tech-id]').length`), 27);
+  await evaluate(`document.querySelector('#ecosystem').scrollIntoView({block:'start'})`); await delay(350);
+  await waitFor(`document.querySelectorAll('#ecosystem .ecosystem-primary-path').length===6`);
+  assert.equal(await evaluate(`document.querySelectorAll('#ecosystem .ecosystem-edge-path').length`), 0);
+  assert.equal(await evaluate(`document.querySelectorAll('#ecosystem [aria-pressed="true"]').length`), 0);
+  await evaluate(`document.querySelector('#ecosystem [data-tech-id="react"]').dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}))`);
+  await waitFor(`document.querySelector('#ecosystem [data-tech-id="react"]').classList.contains('is-connected')`);
+  assert.ok(await evaluate(`document.querySelectorAll('#ecosystem .ecosystem-edge.is-active').length`)>0);
+  await evaluate(`document.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))`);
+  await waitFor(`!document.querySelector('#ecosystem [data-tech-id="react"]').classList.contains('is-connected')`);
+  await delay(650);
+  const ecosystemCapture = await call('Page.captureScreenshot', { format: 'png' });
+  await fs.writeFile(path.join(temporary, 'ecosystem-desktop.png'), Buffer.from(ecosystemCapture.data, 'base64'));
+  await click('#ecosystem [data-tech-id="nestjs"]');
+  await waitFor(`document.querySelector('.ecosystem-detail h3')?.innerText==='NestJS'`);
+  assert.match(await evaluate(`document.querySelector('.ecosystem-controls').innerText`), /6 direct connections/);
+  assert.equal(await evaluate(`document.querySelectorAll('.ecosystem-edge.is-active').length`), 6);
+  assert.equal(await evaluate(`document.querySelector('.ecosystem-cluster.is-connected')?.getAttribute('aria-labelledby')`), 'ecosystem-category-languages');
+  await click('.ecosystem-related button');
+  assert.notEqual(await evaluate(`document.querySelector('.ecosystem-detail h3').innerText`), 'NestJS');
+  await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  assert.equal(await evaluate(`document.querySelectorAll('#ecosystem [aria-pressed="true"]').length`), 0);
+  await click('#ecosystem [data-tech-id="react"]');
+  assert.ok(await evaluate(`document.querySelectorAll('.ecosystem-projects a').length`)>0);
+  assert.match(await evaluate(`document.querySelector('.ecosystem-projects').innerText`), /algoloom/);
+  await click('#ecosystem [aria-label="Reset ecosystem"]');
+  await click('#ecosystem [data-tech-id="react"]');
+  await click('#ecosystem [aria-label="Reset engineering ecosystem"]');
+  assert.equal(await evaluate(`document.querySelectorAll('#ecosystem [aria-pressed="true"]').length`), 0);
+  await evaluate(`document.querySelector('#ecosystem [data-tech-id="react"]').focus();document.querySelector('#ecosystem [data-tech-id="react"]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));`);
+  assert.notEqual(await evaluate(`document.activeElement.dataset.techId`), 'react');
+  await evaluate(`document.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))`);
+  assert.equal(await evaluate(`document.querySelectorAll('#ecosystem [aria-pressed="true"]').length`), 0);
+  const ecosystemInitialTheme = await evaluate('document.documentElement.dataset.theme');
+  for (const width of [390, 768, 1440]) {
+    await call('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 });
+    for (const theme of ['light', 'dark']) {
+      await evaluate(`document.documentElement.classList.remove('light','dark');document.documentElement.classList.add('${theme}');document.documentElement.dataset.theme='${theme}'`);
+      await evaluate(`document.querySelector('#ecosystem').scrollIntoView({block:'start'})`);
+      await delay(300);
+      assert.equal(await evaluate(`document.documentElement.scrollWidth<=window.innerWidth`), true);
+      assert.equal(await evaluate(`document.querySelectorAll('#ecosystem .ecosystem-primary-path').length`), 6);
+      assert.equal(await evaluate(`Array.from(document.querySelectorAll('#ecosystem [data-tech-id]')).every(node=>{const r=node.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1&&node.scrollWidth<=node.clientWidth+1})`), true);
+      await click('#ecosystem [data-tech-id="nestjs"]');
+      await waitFor(`document.querySelectorAll('#ecosystem .ecosystem-edge.is-active').length===6`);
+      await click('#ecosystem [aria-label="Reset engineering ecosystem"]');
+    }
+  }
+  await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await click('#ecosystem [data-tech-id="nestjs"]');
+  await waitFor(`document.querySelectorAll('#ecosystem .ecosystem-edge.is-active').length===6`);
+  await waitFor(`document.querySelectorAll('#ecosystem .ecosystem-particle').length===0`);
+  await click('#ecosystem [aria-label="Reset engineering ecosystem"]');
+  await call('Emulation.setEmulatedMedia', { features: [] });
+  await evaluate(`document.documentElement.classList.remove('light','dark');document.documentElement.classList.add(${JSON.stringify(ecosystemInitialTheme)});document.documentElement.dataset.theme=${JSON.stringify(ecosystemInitialTheme)}`);
+  console.log('PASS ecosystem responsive themes, unclipped nodes and reduced motion');
+  console.log('PASS interactive ecosystem nodes, cross-category links, project details, reset, and keyboard navigation');
+  assert.match(await evaluate(`document.querySelector('.navigation-contact').getAttribute('href')`), /^https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&to=developedwithpratik%40gmail\.com$/);
+  assert.match(await evaluate(`document.querySelector('.contact-form-icon').getAttribute('href')`), /^https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&to=developedwithpratik%40gmail\.com$/);
+  console.log('PASS mail icons and engineer headline');
   assert.equal(await evaluate(`(()=>{const sections=Array.from(document.querySelectorAll('main > section[id]')).map(section=>section.id);return sections.indexOf('experience')<sections.indexOf('projects');})()`), true);
   const previousTheme = await evaluate('document.documentElement.dataset.theme');
   await click('.theme-toggle');
@@ -140,9 +236,20 @@ try {
   await waitFor(`document.querySelectorAll('.work-card').length===9`);
   console.log('PASS project filtering, search, empty state and keyboard-accessible case studies');
   assert.equal(await evaluate(`document.querySelector('.contact-form').checkValidity()`), false);
+  await evaluate(`(()=>{const form=document.querySelector('.contact-form');form.elements.user_name.value='Ada Visitor';form.elements.user_email.value='ada@example.com';form.elements.message.value='A project opportunity with two details.';form.requestSubmit();})()`);
+  await waitFor(`!!document.querySelector('.contact-fallback a')`);
+  assert.match(await evaluate(`document.querySelector('.contact-fallback a').href`), /mailto:developedwithpratik@gmail\.com/);
+  assert.match(await evaluate(`document.querySelector('.contact-fallback a').href`), /A\+project\+opportunity/);
+  assert.equal(await evaluate(`document.querySelector('.contact-form').elements.message.value`), 'A project opportunity with two details.');
+  contactBehavior = 'success';
+  await delay(1100);
+  await evaluate(`document.querySelector('.contact-form').requestSubmit()`);
+  await waitFor(`document.querySelector('[role="status"]')?.innerText.includes('Message sent successfully!')`);
+  assert.equal(await evaluate(`document.querySelector('.contact-form').elements.message.value`), '');
+  assert.ok(contactRequests.some((request) => request.postData?.includes('user_name')));
   const pdf = await evaluate(`fetch("/pratik's Resume.pdf").then(response=>response.arrayBuffer()).then(buffer=>new TextDecoder().decode(buffer.slice(0,4)))`);
   assert.equal(pdf, '%PDF');
-  console.log('PASS contact validation and downloadable resume');
+  console.log('PASS contact validation, failure fallback, mocked successful send, and downloadable resume');
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await click('[aria-label="Open navigation"]'); await waitFor(`!!document.querySelector('#mobile-navigation')`);
   assert.match(await evaluate(`document.querySelector('#mobile-navigation a').innerText`), /Experience/);
@@ -202,7 +309,7 @@ try {
   await evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.includes('Play again')).click()`);
   await waitFor(`window.__audioPlays.length>1`);
   assert.equal(speechRequests.at(-1).style, 'calm');
-  await waitFor(`document.querySelector('.voice-heading h4').innerText!="Here's the story"`);
+  await waitFor(`Array.from(document.querySelectorAll('.voice-answer button')).some(b=>b.innerText.includes('Play again'))`);
   const cachedRequests = speechRequests.length;
   const plays = await evaluate('window.__audioPlays.length');
   await evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.includes('Play again')).click()`);
@@ -213,10 +320,21 @@ try {
   await click('[aria-label="Start voice recording"]');
   await evaluate(`window.__recognition.onresult({results:[Object.assign([{transcript:'What is his'}],{isFinal:true}),Object.assign([{transcript:'CGPA?'}],{isFinal:true})]})`);
   await delay(100); assert.equal(requests.length, count);
-  await click('.voice-finish');
   await waitFor(`document.querySelector('.voice-response')?.innerText.includes('7.52')`);
   assert.equal(requests.at(-1).message, 'What is his CGPA?');
-  console.log('PASS continuous recognition joins all finalized sentences before sending');
+  await delay(1800);
+  assert.equal(requests.length, count + 1);
+  console.log('PASS natural pause auto-submits the complete question exactly once');
+  behavior = 'progressive';
+  await click('[aria-label="Start voice recording"]');
+  await evaluate(`window.__recognition.emit('His CGPA?',true)`);
+  await click('.voice-finish');
+  await waitFor(`document.querySelector('.voice-response')?.innerText.includes('7.52')`);
+  assert.equal(await evaluate(`document.querySelector('.voice-answer-heading span').innerText`), 'Answering…');
+  assert.equal(await evaluate(`!!document.querySelector('.voice-answer-heading button')`), false);
+  await waitFor(`document.querySelector('.voice-answer-heading span')?.innerText==='The answer'`);
+  behavior = 'ok';
+  console.log('PASS voice text appears before the response stream finishes');
   count = requests.length;
   await click('[aria-label="Start voice recording"]'); await evaluate(`window.__recognition.error('network')`);
   await waitFor(`document.querySelector('.assistant-voice h4').innerText==='Listening to you'`);
@@ -228,11 +346,23 @@ try {
   assert.ok(await evaluate('window.__tracksStopped>0'));
   console.log('PASS recognition failure falls back to recording and releases microphone');
   count = requests.length;
+  const beforeAutoTranscription = transcriptions;
+  await click('[aria-label="Start voice recording"]'); await evaluate(`window.__recognition.error('network')`);
+  await waitFor(`document.querySelector('.assistant-voice h4').innerText==='Listening to you'`);
+  await delay(1800);
+  assert.equal(transcriptions, beforeAutoTranscription);
+  await evaluate(`window.__micLevel=0.1`); await delay(400);
+  await evaluate(`window.__micLevel=0`);
+  await waitFor(`document.querySelector('.voice-response')?.innerText.includes('7.52')`);
+  assert.equal(transcriptions, beforeAutoTranscription + 1);
+  assert.equal(requests.length, count + 1);
+  console.log('PASS recorder ignores initial silence and auto-submits after speech and a pause');
+  count = requests.length;
   await click('[aria-label="Start voice recording"]'); await evaluate(`window.__recognition.error('network')`);
   await waitFor(`document.querySelector('.assistant-voice h4').innerText==='Listening to you'`);
   await evaluate(`window.__recorder.stop()`);
   await waitFor(`document.querySelector('.assistant-error')?.innerText.includes('ended early')`);
-  assert.equal(transcriptions, 1); assert.equal(requests.length, count);
+  assert.equal(transcriptions, beforeAutoTranscription + 1); assert.equal(requests.length, count);
   console.log('PASS unexpected recorder stop cannot trigger transcription or an answer');
   await evaluate(`window.__micMode='pending'`);
   const stoppedTracks = await evaluate('window.__tracksStopped');
@@ -260,6 +390,15 @@ try {
   assert.equal(await evaluate('window.__audioPlays.length'), audioBeforeCancel);
   await click('.assistant-launcher');
   console.log('PASS closing during speech generation prevents late playback');
+  const audioBeforeLauncherClose = await evaluate('window.__audioPlays.length');
+  await click('[aria-label="Start voice recording"]');
+  await evaluate(`window.__recognition.emit('What is his name?',true)`);
+  await click('.voice-finish');
+  await waitFor(`document.querySelector('.voice-heading h4').innerText==='Getting your voice reply ready'`);
+  await click('.assistant-launcher'); await delay(800);
+  assert.equal(await evaluate('window.__audioPlays.length'), audioBeforeLauncherClose);
+  await click('.assistant-launcher');
+  console.log('PASS floating launcher cancels pending speech before closing');
   speechBehavior = 'ok';
   await evaluate(`window.__holdAudio=true`);
   const beforeInterrupt = await evaluate('window.__audioPlays.length');
@@ -302,8 +441,15 @@ try {
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await delay(250);
   assert.equal(await evaluate(`document.documentElement.scrollWidth<=window.innerWidth`), true);
+  await evaluate(`document.querySelector('#ecosystem').scrollIntoView({block:'start'})`); await delay(300);
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.ecosystem-clusters')).gridTemplateColumns.split(' ').length`), 1);
+  await click('#ecosystem [data-tech-id="gemini"]');
+  assert.equal(await evaluate(`document.querySelector('.ecosystem-detail h3').innerText`), 'Gemini');
+  assert.equal(await evaluate(`document.documentElement.scrollWidth<=window.innerWidth`), true);
+  await click('#ecosystem [aria-label="Reset ecosystem"]');
+  assert.equal(await evaluate(`document.querySelectorAll('#ecosystem [aria-pressed="true"]').length`), 0);
   const screenshot = await call('Page.captureScreenshot', { format: 'png' });
-  await fs.writeFile(path.join(temporary, 'assistant-mobile.png'), Buffer.from(screenshot.data, 'base64'));
+  await fs.writeFile(path.join(temporary, 'ecosystem-mobile.png'), Buffer.from(screenshot.data, 'base64'));
   if (await evaluate(`document.documentElement.dataset.theme!=='dark'`)) await click('.theme-toggle');
   await waitFor(`document.documentElement.classList.contains('dark')&&!document.documentElement.classList.contains('light')`);
   const darkScreenshot = await call('Page.captureScreenshot', { format: 'png' });

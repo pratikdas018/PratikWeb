@@ -20,7 +20,21 @@ async function checkResponse(response) {
 }
 
 export const fetchSuggestions = ({ signal } = {}) => withDeadline(signal, 10000, async (requestSignal) => {
-  const response = await checkResponse(await fetch(`${API_BASE_URL}/suggestions`, { signal: requestSignal }));
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}/suggestions`, { signal: requestSignal });
+  } catch (error) {
+    if (requestSignal.aborted || !(error instanceof TypeError)) throw error;
+    // This read-only endpoint can safely retry once after a transient restart.
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { requestSignal.removeEventListener('abort', abort); resolve(); }, 350);
+      const abort = () => { clearTimeout(timer); reject(requestSignal.reason); };
+      if (requestSignal.aborted) abort();
+      else requestSignal.addEventListener('abort', abort, { once: true });
+    });
+    response = await fetch(`${API_BASE_URL}/suggestions`, { signal: requestSignal });
+  }
+  await checkResponse(response);
   const data = await response.json();
   return Array.isArray(data.suggestions) ? data.suggestions.filter((item) => typeof item === 'string').slice(0, 10) : [];
 });

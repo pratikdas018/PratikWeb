@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { normalizeSpokenQuestion } from '../lib/portfolioKnowledge';
 import { transcribePortfolioVoice } from '../services/portfolioAssistantApi';
+import { monitorVoiceSilence, VOICE_PAUSE_MS } from '../lib/voiceSilence';
 
 export function useVoiceInput({ onTranscript, onStart }) {
   const [isRecording, setIsRecording] = useState(false);
@@ -17,6 +18,7 @@ export function useVoiceInput({ onTranscript, onStart }) {
     sessionRef.current = null;
     if (!session) return;
     clearTimeout(session.limitTimer); clearTimeout(session.restartTimer); clearTimeout(session.finishTimer);
+    clearTimeout(session.pauseTimer); session.stopMonitor?.();
     session.controller.abort();
     if (session.recognition) {
       session.recognition.onend = null; session.recognition.onerror = null; session.recognition.onresult = null;
@@ -42,12 +44,13 @@ export function useVoiceInput({ onTranscript, onStart }) {
     };
     const fullTranscript = () => [session.collected, session.final].filter(Boolean).join(' ').trim();
     const deliver = async (value) => {
-      // A recognizer ending or producing a final sentence is not user consent to send.
+      // Manual finish and detected silence share one guarded submission path.
       if (!current() || session.submitted || !session.finishRequested) return;
       const finalText = normalizeSpokenQuestion(value);
       if (!finalText) { fail('No complete speech was detected. Please try again.'); return; }
       session.submitted = true;
       clearTimeout(session.limitTimer); clearTimeout(session.restartTimer); clearTimeout(session.finishTimer);
+      clearTimeout(session.pauseTimer); session.stopMonitor?.();
       setError(''); setIsRecording(false); setIsProcessing(true); setTranscript(finalText); setStatus('Putting your answer together');
       try { await callbacks.current.onTranscript(finalText, { signal: session.controller.signal }); }
       catch (problem) { if (current()) setError(problem.message || 'Please try your question again.'); }
@@ -55,12 +58,12 @@ export function useVoiceInput({ onTranscript, onStart }) {
     };
     const finishRecognition = () => {
       if (session.interim.trim()) {
-        fail('I could not catch the end of your question clearly. Please repeat it, then tap Finish & answer.');
+        fail('I could not catch the end of your question clearly. Please repeat it, then pause.');
         return;
       }
       deliver(fullTranscript());
     };
-    session.limitTimer = setTimeout(() => fail('The recording limit is one minute. Please ask a shorter question, then tap Finish & answer.'), 60000);
+    session.limitTimer = setTimeout(() => fail('The recording limit is one minute. Please ask a shorter question, then pause.'), 60000);
 
     const startRecorder = async () => {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
@@ -77,6 +80,7 @@ export function useVoiceInput({ onTranscript, onStart }) {
         recorder.ondataavailable = (event) => { if (current() && event.data.size) chunks.push(event.data); };
         recorder.onerror = () => fail('The microphone recording failed. Please try again.');
         recorder.onstop = async () => {
+          session.stopMonitor?.();
           stream.getTracks().forEach((track) => track.stop());
           if (!current()) return;
           if (!session.finishRequested) { fail('The recording ended early. Please repeat your question and tap Finish & answer.'); return; }
@@ -91,6 +95,8 @@ export function useVoiceInput({ onTranscript, onStart }) {
           } catch (problem) { if (current()) fail(problem.message || 'Could not transcribe that recording. Please try again.'); }
         };
         recorder.start(); setStatus('Listening to you');
+        try { session.stopMonitor = monitorVoiceSilence(stream, () => { if (current()) session.finish(); }); }
+        catch { /* Manual finish remains available when audio analysis is unsupported. */ }
       } catch (problem) {
         fail(problem.name === 'NotAllowedError' ? 'Microphone permission is required. Please allow access or use chat.' : 'Could not access the microphone. Please try again or use chat.');
       }
@@ -99,6 +105,7 @@ export function useVoiceInput({ onTranscript, onStart }) {
     session.finish = () => {
       if (!current() || session.finishRequested || session.submitted) return;
       session.finishRequested = true;
+      clearTimeout(session.pauseTimer); session.stopMonitor?.();
       clearTimeout(session.limitTimer); clearTimeout(session.restartTimer);
       setIsRecording(false); setIsProcessing(true); setStatus('Finishing your question');
       if (session.recognition) {
@@ -130,6 +137,12 @@ export function useVoiceInput({ onTranscript, onStart }) {
           (result.isFinal ? finalParts : interimParts).push(result[0]?.transcript || '');
         }
         session.final = finalParts.join(' ').trim(); session.interim = interimParts.join(' ').trim();
+        clearTimeout(session.pauseTimer);
+        if (fullTranscript() && !session.interim.trim()) {
+          session.pauseTimer = setTimeout(() => {
+            if (current() && !session.interim.trim()) session.finish();
+          }, VOICE_PAUSE_MS);
+        }
         session.restarts = 0;
         setTranscript([session.collected, session.final, session.interim].filter(Boolean).join(' ').trim());
       };
@@ -137,8 +150,8 @@ export function useVoiceInput({ onTranscript, onStart }) {
         if (!current() || !session.listening) return;
         session.listening = false;
         if (session.finishRequested) { finishRecognition(); return; }
-        // Browser silence limits may end recognition mid-question. Preserve final
-        // segments and resume listening; only the Finish button submits the query.
+        // Preserve words across browser recognition restarts; the pause timer
+        // continues to delimit the turn independently of recognizer onend.
         session.collected = fullTranscript(); session.final = '';
         if (++session.restarts > 3) { fail('No speech was detected. Tap the microphone when you are ready.'); return; }
         restart();
@@ -150,8 +163,9 @@ export function useVoiceInput({ onTranscript, onStart }) {
         session.recognition = null; session.listening = false;
         try { recognition.abort(); } catch { /* Already stopped. */ }
         if (!session.finishRequested && ['network', 'language-not-supported', 'service-not-allowed'].includes(event.error)) {
+          clearTimeout(session.pauseTimer);
           session.collected = ''; session.final = ''; session.interim = ''; setTranscript('');
-          setError('Switched to microphone recording. Please repeat your full question, then tap Finish & answer.');
+          setError('Switched to microphone recording. Please repeat your full question, then pause.');
           startRecorder();
         } else fail(event.error === 'not-allowed' ? 'Microphone permission is required. Please allow access or use chat.' : 'Voice recognition failed. Please try again or use chat.');
       };

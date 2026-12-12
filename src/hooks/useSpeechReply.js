@@ -37,7 +37,7 @@ export function useSpeechReply() {
   }, [cancelPlayback]);
   useEffect(() => cancelPlayback, [cancelPlayback]);
 
-  const speak = useCallback(async (markdown) => {
+  const speak = useCallback(async (markdown, { deviceOnly = false } = {}) => {
     stop();
     const text = toSpeechText(markdown);
     if (!enabledRef.current || !supported || !text) return;
@@ -73,7 +73,13 @@ export function useSpeechReply() {
       next(0);
     };
 
-    const chunks = splitSpeech(text, 1800);
+    if (deviceOnly) { deviceVoice(text); return; }
+    // Start long replies with a small segment instead of waiting for a full
+    // 1,800-character audio buffer. Preserve every word in the remaining chunks.
+    const opening = splitSpeech(text, 400);
+    const chunks = text.length > 500
+      ? [opening[0], ...splitSpeech(opening.slice(1).join(' '), 1800)]
+      : [text];
     let index = 0;
     try {
       for (; index < chunks.length; index++) {
@@ -120,5 +126,6 @@ export function useSpeechReply() {
     if (!VOICE_STYLES[value]) return;
     stop(); styleRef.current = value; setStyle(value);
   }, [stop]);
-  return { enabled, supported, isSpeaking, isPreparing, error, style, changeStyle, speak, stop, toggle };
+  const speakDevice = useCallback((markdown) => speak(markdown, { deviceOnly: true }), [speak]);
+  return { enabled, supported, isSpeaking, isPreparing, error, style, changeStyle, speak, speakDevice, stop, toggle };
 }
