@@ -39,9 +39,9 @@ const LANGUAGE_STATS = [
 
 const INTERNSHIP_DETAILS_URL = "https://drive.google.com/drive/folders/11Hi4y9fruHLDAkx2emkORcbSMH96R-3h";
 
-const EMAILJS_SERVICE_ID = "service_df3o81k";
-const EMAILJS_CONTACT_TEMPLATE_ID = "template_3cl97i5";
-const EMAILJS_PUBLIC_KEY = "EIAbfqJCZvoUsPzeX";
+const EMAILJS_SERVICE_ID = import.meta.env.VITE_EMAILJS_SERVICE_ID?.trim();
+const EMAILJS_CONTACT_TEMPLATE_ID = import.meta.env.VITE_EMAILJS_CONTACT_TEMPLATE_ID?.trim();
+const EMAILJS_PUBLIC_KEY = import.meta.env.VITE_EMAILJS_PUBLIC_KEY?.trim();
 
 // --- Animation Variants ---
 
@@ -677,6 +677,9 @@ const Contact = ({ showToast }) => {
     setEmailFallback('');
     setContactError('');
     try {
+      if (!EMAILJS_SERVICE_ID || !EMAILJS_CONTACT_TEMPLATE_ID || !EMAILJS_PUBLIC_KEY) {
+        throw new Error('Email service is not configured');
+      }
       const { default: emailjs } = await import('@emailjs/browser');
       await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_CONTACT_TEMPLATE_ID, contactTemplateParams(details), {
         publicKey: EMAILJS_PUBLIC_KEY,

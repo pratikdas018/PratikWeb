@@ -48,7 +48,7 @@ Backend responsibilities live in the separate sibling project:
 
 ## Contact form
 
-The form sends directly through EmailJS using the public service ID, template ID and public key in `src/App.jsx`. Its parameters include `user_name`, `user_email`, `message`, `reply_to`, `from_email`, and `to_email`. In EmailJS, set **To Email** to `developedwithpratik@gmail.com`, **From Email** to the connected Gmail account (or the default address of the service), and **Reply-To** to `{{reply_to}}`. Do not put `{{user_email}}`, `{{email}}`, or `{{reply_to}}` in **From Email**. The form validates input, limits repeat sends, and keeps the visitor's text with a prefilled email fallback if delivery fails. Opening that draft does not send it automatically. Never add private keys, SMTP credentials or Gmail passwords to the frontend.
+The form sends directly through EmailJS using `VITE_EMAILJS_SERVICE_ID`, `VITE_EMAILJS_CONTACT_TEMPLATE_ID`, and `VITE_EMAILJS_PUBLIC_KEY`. Set them in your local `.env` and in Vercel for each deployment environment before building. Vite embeds these public values in browser code; environment variables do not make them secret. Its parameters include `user_name`, `user_email`, `message`, `reply_to`, `from_email`, and `to_email`. In EmailJS, set **To Email** to `developedwithpratik@gmail.com`, **From Email** to the connected Gmail account (or the default address of the service), and **Reply-To** to `{{reply_to}}`. Do not put `{{user_email}}`, `{{email}}`, or `{{reply_to}}` in **From Email**. The form validates input, limits repeat sends, and keeps the visitor's text with a prefilled email fallback if delivery fails. Opening that draft does not send it automatically. Never add private keys, SMTP credentials or Gmail passwords to the frontend.
 
 On December 13, 2026, one synthetic request returned HTTP 412 with `Gmail_API: Invalid grant. Please reconnect your Gmail account`. Restore the Gmail authorization in **EmailJS → Email Services → the service used by the contact template**, then use **Test Service** and confirm the test email arrives. Check the template remains active and uses the intended service. If the production site fails after local delivery works, check EmailJS origin restrictions for `https://pratik-web.vercel.app`. The browser regression test mocks successful and failed sends; it cannot verify real inbox delivery. Send one test from the deployed form after reconnecting. [EmailJS email service documentation](https://www.emailjs.com/docs/user-guide/connecting-email-services/)
 
@@ -79,6 +79,9 @@ Frontend:
 
 ```text
 VITE_CHAT_API_URL=/api
+VITE_EMAILJS_SERVICE_ID=<EmailJS service ID>
+VITE_EMAILJS_CONTACT_TEMPLATE_ID=<EmailJS template ID>
+VITE_EMAILJS_PUBLIC_KEY=<EmailJS public key>
 ```
 
 Backend variables are documented in `../portfolio-assistant-backend/README.md`.
@@ -90,7 +93,7 @@ Use the [deployment guide](docs/DEPLOYMENT.md) for your existing Vercel and Rend
 Vercel frontend:
 
 1. Deploy this React project to Vercel.
-2. Set `VITE_CHAT_API_URL=https://portfolio-assistant-backend-z9me.onrender.com/api` for Production, then redeploy. The production build requires an HTTPS API URL.
+2. Set `VITE_CHAT_API_URL=https://portfolio-assistant-backend-z9me.onrender.com/api` and the three `VITE_EMAILJS_...` values in Vercel for Production, then redeploy. The production build requires an HTTPS API URL. Without the EmailJS settings, the contact form offers its prefilled email fallback.
 
 Render backend:
 

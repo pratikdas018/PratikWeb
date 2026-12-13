@@ -260,6 +260,8 @@ try {
   await waitFor(`document.querySelector('[role="status"]')?.innerText.includes('Message sent successfully!')`);
   assert.equal(await evaluate(`document.querySelector('.contact-form').elements.message.value`), '');
   assert.ok(contactRequests.some((request) => request.postData?.includes('user_name')));
+  const contactPayload = JSON.parse(contactRequests.at(-1).postData);
+  assert.ok(contactPayload.service_id && contactPayload.template_id && contactPayload.user_id, 'EmailJS public configuration is present in the built request');
   const pdf = await evaluate(`fetch("/pratik's Resume.pdf").then(response=>response.arrayBuffer()).then(buffer=>new TextDecoder().decode(buffer.slice(0,4)))`);
   assert.equal(pdf, '%PDF');
   console.log('PASS contact validation, failure fallback, mocked successful send, and downloadable resume');
