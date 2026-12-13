@@ -114,18 +114,18 @@ try {
     if (message.method === 'Runtime.exceptionThrown') exceptions.push(message.params.exceptionDetails.text);
     if (message.method === 'Fetch.requestPaused') {
       const url = message.params.request.url;
-      if (url.startsWith('https://api.emailjs.com/api/v1.0/email/send') && contactBehavior === 'success') {
+      if (url.startsWith('https://api.emailjs.com/api/v1.0/email/send') && ['success', 'provider-failure'].includes(contactBehavior)) {
         if (message.params.request.method === 'POST') contactRequests.push(message.params.request);
         send('Fetch.fulfillRequest', {
           requestId: message.params.requestId,
-          responseCode: 200,
+          responseCode: message.params.request.method === 'OPTIONS' || contactBehavior === 'success' ? 200 : 412,
           responseHeaders: [
             { name: 'Access-Control-Allow-Origin', value: origin },
             { name: 'Access-Control-Allow-Methods', value: 'POST, OPTIONS' },
             { name: 'Access-Control-Allow-Headers', value: 'content-type' },
             { name: 'Content-Type', value: 'text/plain' },
           ],
-          body: Buffer.from('OK').toString('base64'),
+          body: Buffer.from(contactBehavior === 'success' ? 'OK' : 'Gmail_API: Invalid grant. Please reconnect your Gmail account').toString('base64'),
         }, message.sessionId).catch(() => {});
         return;
       }
@@ -147,7 +147,10 @@ try {
   await fs.writeFile(path.join(temporary, 'welcome-desktop.png'), Buffer.from(welcomeCapture.data, 'base64'));
   await click('[aria-label="Close assistant"]');
   console.log('PASS assistant opens with a welcome on a new visit and can be dismissed');
-  assert.match(await evaluate(`document.querySelector('.navigation-contact').getAttribute('href')`), /^https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&to=developedwithpratik%40gmail\.com$/);
+  assert.equal(await evaluate(`document.querySelector('.navigation-contact').getAttribute('href')`), '#contact-form');
+  await click('.navigation-contact');
+  await waitFor(`location.hash === '#contact-form'`);
+  assert.equal(await evaluate(`!!document.querySelector(location.hash + '.contact-form')`), true);
   assert.match(await evaluate(`document.querySelector('.contact-form-icon').getAttribute('href')`), /^https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&to=developedwithpratik%40gmail\.com$/);
   assert.equal(await evaluate(`document.querySelector('.portrait-label').innerText`), 'FULL STACK ENGINEER.');
   assert.equal(await evaluate(`!!document.querySelector('.toolkit-track')`), false);
@@ -210,7 +213,7 @@ try {
   await evaluate(`document.documentElement.classList.remove('light','dark');document.documentElement.classList.add(${JSON.stringify(ecosystemInitialTheme)});document.documentElement.dataset.theme=${JSON.stringify(ecosystemInitialTheme)}`);
   console.log('PASS ecosystem responsive themes, unclipped nodes and reduced motion');
   console.log('PASS interactive ecosystem nodes, cross-category links, project details, reset, and keyboard navigation');
-  assert.match(await evaluate(`document.querySelector('.navigation-contact').getAttribute('href')`), /^https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&to=developedwithpratik%40gmail\.com$/);
+  assert.equal(await evaluate(`document.querySelector('.navigation-contact').getAttribute('href')`), '#contact-form');
   assert.match(await evaluate(`document.querySelector('.contact-form-icon').getAttribute('href')`), /^https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&to=developedwithpratik%40gmail\.com$/);
   console.log('PASS mail icons and engineer headline');
   assert.equal(await evaluate(`(()=>{const sections=Array.from(document.querySelectorAll('main > section[id]')).map(section=>section.id);return sections.indexOf('experience')<sections.indexOf('projects');})()`), true);
@@ -236,13 +239,23 @@ try {
   await waitFor(`document.querySelectorAll('.work-card').length===9`);
   console.log('PASS project filtering, search, empty state and keyboard-accessible case studies');
   assert.equal(await evaluate(`document.querySelector('.contact-form').checkValidity()`), false);
+  await evaluate(`(()=>{const form=document.querySelector('.contact-form');form.elements.user_name.value='Ada Visitor';form.elements.user_email.value='ada@example.com';form.elements.message.value='short';form.requestSubmit();})()`);
+  assert.equal(contactRequests.length, 0);
   await evaluate(`(()=>{const form=document.querySelector('.contact-form');form.elements.user_name.value='Ada Visitor';form.elements.user_email.value='ada@example.com';form.elements.message.value='A project opportunity with two details.';form.requestSubmit();})()`);
   await waitFor(`!!document.querySelector('.contact-fallback a')`);
   assert.match(await evaluate(`document.querySelector('.contact-fallback a').href`), /mailto:developedwithpratik@gmail\.com/);
   assert.match(await evaluate(`document.querySelector('.contact-fallback a').href`), /A\+project\+opportunity/);
   assert.equal(await evaluate(`document.querySelector('.contact-form').elements.message.value`), 'A project opportunity with two details.');
+  contactBehavior = 'provider-failure';
+  await delay(2100);
+  await evaluate(`document.querySelector('.contact-form').requestSubmit()`);
+  await waitFor(`document.querySelector('.contact-error')?.innerText.includes('needs reconnection')`);
+  assert.equal(await evaluate(`document.querySelector('.contact-form').elements.message.value`), 'A project opportunity with two details.');
+  const failures = contactRequests.length;
+  await evaluate(`document.querySelector('.contact-form').requestSubmit()`);
+  assert.equal(contactRequests.length, failures);
   contactBehavior = 'success';
-  await delay(1100);
+  await delay(2100);
   await evaluate(`document.querySelector('.contact-form').requestSubmit()`);
   await waitFor(`document.querySelector('[role="status"]')?.innerText.includes('Message sent successfully!')`);
   assert.equal(await evaluate(`document.querySelector('.contact-form').elements.message.value`), '');

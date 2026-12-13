@@ -1285,6 +1285,7 @@
     margin-top: 12px;
   }
   .contact-form {
+    scroll-margin-top: 100px;
     display: flex;
     flex-direction: column;
     background: var(--surface);
@@ -1350,6 +1351,20 @@
   .contact-form .button {
     width: 100%;
     min-height: 47px;
+  }
+  .contact-form .contact-honeypot {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .contact-error {
+    margin-top: 12px;
+    color: var(--ink);
+    font-size: 12px;
+    line-height: 1.5;
   }
   .form-footnote {
     text-align: center;

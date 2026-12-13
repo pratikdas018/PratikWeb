@@ -6,7 +6,7 @@ import TechnologyEcosystem from './components/TechnologyEcosystemDeferred';
 import AssistantLauncher from './components/AssistantLauncher';
 import { useTheme } from './hooks/useTheme';
 import { CERTIFICATIONS, SKILLS, EDUCATION, PROJECTS, EXPERIENCE } from './data/portfolio';
-import { contactMailto, contactTemplateParams } from './lib/contact';
+import { contactMailto, contactTemplateParams, contactDeliveryError, validateContact } from './lib/contact';
 import { SiC, SiCplusplus, SiJavascript, SiNextdotjs, SiTypescript, SiReact, SiHtml5, SiCss, SiNodedotjs, SiExpress, SiMongodb, SiPostgresql, SiGit, SiGithub, SiPostman, SiFirebase, SiVercel, SiRender, SiGooglecloud, SiExpo } from 'react-icons/si';
 
 // --- Data Configuration ---
@@ -645,43 +645,60 @@ const Certifications = () => {
 
 const Contact = ({ showToast }) => {
   const form = useRef();
+  const submitting = useRef(false);
+  const lastAttempt = useRef(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [emailFallback, setEmailFallback] = useState('');
+  const [contactError, setContactError] = useState('');
 
   const sendEmail = async (event) => {
     event.preventDefault();
-    if (isSubmitting) return;
+    if (submitting.current) return;
+    if (!form.current?.reportValidity()) return;
     const formData = new FormData(form.current);
     const details = {
       name: String(formData.get('user_name') || ''),
       email: String(formData.get('user_email') || ''),
       message: String(formData.get('message') || ''),
     };
-    const email = details.email.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      showToast('Please enter a valid email address.', 'error');
+    if (String(formData.get('contact_website') || '').trim()) return;
+    const validationError = validateContact(details);
+    if (validationError) {
+      setContactError(validationError);
       return;
     }
+    if (Date.now() - lastAttempt.current < 2000) {
+      setContactError('Please wait a moment before sending again.');
+      return;
+    }
+    lastAttempt.current = Date.now();
+    submitting.current = true;
     setIsSubmitting(true);
     setEmailFallback('');
+    setContactError('');
     try {
       const { default: emailjs } = await import('@emailjs/browser');
-      await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_CONTACT_TEMPLATE_ID, contactTemplateParams(details), { publicKey: EMAILJS_PUBLIC_KEY });
+      await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_CONTACT_TEMPLATE_ID, contactTemplateParams(details), {
+        publicKey: EMAILJS_PUBLIC_KEY,
+        limitRate: { id: 'portfolio-contact', throttle: 2000 },
+      });
       showToast('Message sent successfully!', 'success');
-      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        const { default: confetti } = await import('canvas-confetti');
-        confetti({ particleCount: 65, spread: 65, origin: { y: 0.65 } });
-      }
       form.current.reset();
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        import('canvas-confetti').then(({ default: confetti }) => {
+          confetti({ particleCount: 65, spread: 65, origin: { y: 0.65 } });
+        }).catch(() => {});
+      }
     } catch (error) {
-      console.warn('Contact delivery failed', { status: error?.status || 'network' });
+      setContactError(contactDeliveryError(error));
       setEmailFallback(contactMailto(details));
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   };
 
-  return <ContactForm formRef={form} onSubmit={sendEmail} isSubmitting={isSubmitting} emailFallback={emailFallback} onInput={() => setEmailFallback('')} />;
+  return <ContactForm formRef={form} onSubmit={sendEmail} isSubmitting={isSubmitting} emailFallback={emailFallback} contactError={contactError} onInput={() => { setEmailFallback(''); setContactError(''); }} />;
 };
 
 const Toast = ({ message, type, onClose }) => (
