@@ -10,6 +10,7 @@ lerna-debug.log*
 .env.*
 !.env.example
 !.env.production.example
+!.env.review
 node_modules
 dist
 dist-review
