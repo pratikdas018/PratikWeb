@@ -97,7 +97,7 @@ const PortfolioAssistant = ({ open: isOpen, onClose, initialWelcome = false, can
   const chat = usePortfolioChat();
   const speech = useSpeechReply();
   const { send } = chat;
-  const { speak } = speech;
+  const { speak, speakDevice } = speech;
   const onTranscript = useCallback(async (text, { signal }) => {
     const reply = await send(text, { mode: 'voice' });
     if (reply && !signal.aborted) speak(reply.text);
@@ -121,11 +121,11 @@ const PortfolioAssistant = ({ open: isOpen, onClose, initialWelcome = false, can
   }, [cancelRef, cancelVoice, stopSpeech, cancelChat]);
 
   useEffect(() => {
-    if (!initialWelcome || welcomeStartedRef.current) return;
+    if (!isOpen || !initialWelcome || welcomeStartedRef.current) return;
     welcomeStartedRef.current = true;
     welcome();
-    speak(WELCOME);
-  }, [initialWelcome, speak, welcome]);
+    speakDevice(WELCOME);
+  }, [initialWelcome, isOpen, speakDevice, welcome]);
 
   useEffect(() => {
     if (!isOpen) return;

@@ -143,6 +143,9 @@ try {
   await waitFor(`!!document.querySelector('#assistant-input')`);
   await waitFor(`parseFloat(getComputedStyle(document.querySelector('.assistant-panel')).opacity) > 0.98`);
   assert.match(await evaluate(`document.querySelector('.assistant-message.is-welcome')?.innerText || ''`), /Pratik’s AI guide/);
+  await waitFor(`window.__speech.some(text => text.includes('Welcome!'))`);
+  assert.equal(speechRequests.length, 0, 'welcome must not wait for the remote voice provider');
+  await evaluate('window.__speech.length = 0; window.__deliveries.length = 0');
   const welcomeCapture = await call('Page.captureScreenshot', { format: 'png' });
   await fs.writeFile(path.join(temporary, 'welcome-desktop.png'), Buffer.from(welcomeCapture.data, 'base64'));
   await click('[aria-label="Close assistant"]');
@@ -318,7 +321,7 @@ try {
   assert.doesNotMatch(speechRequests.at(-1).text, /https?:|\*\*/);
   assert.equal(speechRequests.at(-1).style, 'lively');
   assert.equal(await evaluate('window.__audioPlays.at(-1).rate'), 1);
-  assert.equal(await evaluate('window.__speech.length'), 0);
+  assert.equal(await evaluate('window.__speech.length'), speechCount);
   console.log('PASS complete multi-part question sends once, only after Finish, and uses neural audio');
   await click('.voice-style button:nth-child(2)');
   await evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.includes('Play again')).click()`);
@@ -388,10 +391,11 @@ try {
   assert.equal(requests.length, count);
   console.log('PASS cancelling pending microphone permission releases late audio tracks');
   speechBehavior = 'failure';
+  const deliveriesBeforeFallback = await evaluate('window.__deliveries.length');
   await click('[aria-label="Start voice recording"]');
   await evaluate(`window.__recognition.emit('Does he know PostgreSQL?',true)`);
   await click('.voice-finish');
-  await waitFor(`window.__deliveries.length>0`);
+  await waitFor(`window.__deliveries.length>${deliveriesBeforeFallback}`);
   const fallback = await evaluate('window.__deliveries.at(-1)');
   assert.equal(fallback.rate, 0.96); assert.equal(fallback.voice, 'Microsoft Natural English');
   console.log('PASS neural service failure falls back to device speech');

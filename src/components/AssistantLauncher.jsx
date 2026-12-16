@@ -29,11 +29,13 @@ export default function AssistantLauncher() {
     let alreadyWelcomed = false;
     try { alreadyWelcomed = sessionStorage.getItem(welcomeSessionKey) === '1'; } catch { /* Storage is optional. */ }
     if (alreadyWelcomed) return undefined;
-    welcomeTimer.current = window.setTimeout(open, 1100);
+    // Load the assistant in parallel with the short welcome delay.
+    import('./PortfolioAssistant').catch(() => {});
+    welcomeTimer.current = window.setTimeout(open, 350);
     return () => window.clearTimeout(welcomeTimer.current);
   }, [open]);
 
-  // Warm the chat chunk on deliberate intent, without fetching it during initial page load.
+  // Warm the chat chunk on deliberate intent for returning visitors.
   const prefetch = useCallback(() => { import('./PortfolioAssistant'); }, []);
 
   return <>
