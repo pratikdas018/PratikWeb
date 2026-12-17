@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useNearViewport } from '../hooks/useNearViewport';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Code2, Github, Linkedin, Mail, Download, Sun, Moon, Menu, X, MapPin, Terminal, Layers, ScanLine, Activity, ExternalLink, Search, Check, Loader2, Monitor, Database } from 'lucide-react';
+import { Code2, Github, Linkedin, Mail, Download, Sun, Moon, Menu, X, MapPin, Layers, ExternalLink, Search, Check, Loader2, Database } from 'lucide-react';
 
-const reveal = { initial: { opacity: 0, y: 22 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, amount: 0.1 }, transition: { duration: 0.65, ease: [0.22, 1, 0.36, 1] } };
+const ProjectArtwork = lazy(() => import('./ProjectArtwork'));
+const reveal = { initial: { opacity: 0, y: 22 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, amount: 0.1 }, transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1] } };
 const desktopLinks = [{ name: 'Experience', href: '#experience' }, { name: 'Work', href: '#projects' }, { name: 'About', href: '#about' }, { name: 'Contact', href: '#contact' }];
 const EMAIL_COMPOSE_URL = 'https://mail.google.com/mail/?view=cm&fs=1&to=developedwithpratik%40gmail.com';
 
@@ -85,21 +87,6 @@ export function About({ projectCount }) {
   </div></section>;
 }
 
-function ProjectArtwork({ project }) {
-  const title = project.title.split(/\s[—–-]\s/)[0];
-  const isCode = title === 'algoloom';
-  const isCapture = title === 'SnapScroll';
-  const isMonitor = title.startsWith('API Monitoring');
-  const Icon = isCode ? Terminal : isCapture ? ScanLine : isMonitor ? Activity : title.includes('Food') ? Layers : Monitor;
-  return <div className={`project-artwork ${isCode ? 'artwork-code' : isCapture ? 'artwork-capture' : isMonitor ? 'artwork-monitor' : 'artwork-product'}`} aria-hidden="true">
-    <div className="artwork-orbit" />
-    {isCode ? <div className="ide-preview"><div className="preview-topbar"><span className="window-dots"><i /><i /><i /></span><span>visualize.js</span><Code2 size={13} /></div><div className="ide-body"><div className="ide-gutter">1<br />2<br />3<br />4<br />5<br />6<br />7</div><pre><span className="syntax-purple">function</span> <span className="syntax-blue">build</span>(idea) {'{'}{'\n'}  <span className="syntax-purple">const</span> steps = [<span className="syntax-green">'think'</span>,{'\n'}    <span className="syntax-green">'create'</span>, <span className="syntax-green">'iterate'</span>];{'\n\n'}  <span className="syntax-purple">return</span> steps.<span className="syntax-blue">map</span>(step =&gt;{'\n'}    idea.<span className="syntax-blue">bringToLife</span>(step));{'\n'}{'}'}</pre></div><div className="ide-status"><span><span className="preview-dot" /> Execution visualized</span><span>JavaScript</span></div></div>
-      : isCapture ? <div className="capture-preview"><div className="capture-document"><div className="capture-doc-bar" /><div className="capture-doc-title" /><div className="capture-doc-lines"><i /><i /><i /></div><div className="capture-doc-image" /><div className="capture-doc-lines"><i /><i /><i /></div></div><span className="capture-corner corner-one" /><span className="capture-corner corner-two" /><span className="capture-corner corner-three" /><span className="capture-corner corner-four" /><span className="capture-toolbar"><ScanLine size={15} /> Capture beyond the screen</span></div>
-      : isMonitor ? <div className="monitor-preview"><div className="preview-topbar"><span className="window-dots"><i /><i /><i /></span><span>System overview</span><Activity size={14} /></div><div className="monitor-title"><span>API performance</span><span className="monitor-status">Monitoring</span></div><svg viewBox="0 0 360 100" fill="none"><path d="M0 80H360M0 45H360M0 10H360" stroke="currentColor" opacity=".12" /><path d="M0 72 20 69 40 75 60 49 80 55 100 43 120 53 140 30 160 39 180 33 200 49 220 22 240 30 260 16 280 28 300 12 320 23 340 13 360 18" stroke="#6ee7b7" strokeWidth="3" strokeLinejoin="round" /></svg><div className="monitor-endpoints"><span><i /> /api/health</span><span><i /> /api/status</span></div></div>
-      : <div className="product-preview"><div className="product-icon"><Icon size={42} strokeWidth={1.3} /></div><strong>{title}</strong><div className="product-stack">{project.tech.slice(0, 3).map((tech) => <span key={tech}>{tech}</span>)}</div><div className="product-decoration"><i /><i /><i /></div></div>}
-    <span className="artwork-caption">{isCode || isCapture || isMonitor ? 'Interface concept' : 'Project spotlight'}</span>
-  </div>;
-}
 
 function CaseStudy({ project, onClose }) {
   const dialog = useRef(null);
@@ -124,6 +111,12 @@ function CaseStudy({ project, onClose }) {
   return <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}><motion.div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="case-study-title" className="case-study" initial={{ y: 18, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 12, opacity: 0 }} onClick={(event) => event.stopPropagation()}><div className="case-study-heading"><div><p className="eyebrow">BEHIND THE BUILD</p><h2 id="case-study-title">{project.title}</h2></div><button ref={closeButton} className="icon-button" onClick={onClose} aria-label="Close case study"><X size={21} /></button></div>{['challenge', 'approach', 'impact'].map((key) => <div className="case-study-part" key={key}><h3>{key}</h3><p>{project.caseStudy?.[key] || project.description}</p></div>)}<div className="case-study-part"><h3>Highlights</h3><ul>{project.caseStudy?.highlights?.map((item) => <li key={item}><Check size={17} /><span>{item}</span></li>)}</ul></div><div className="tech-tags">{project.tech.map((tech) => <span key={tech}>{tech}</span>)}</div><div className="case-study-actions"><a className="button button-primary" href={project.github} target="_blank" rel="noopener noreferrer">View source <Github size={17} /></a><a className="button button-secondary" href={project.link} target="_blank" rel="noopener noreferrer">{project.title.startsWith('algoloom') ? 'View release' : 'Visit project'} <ExternalLink size={17} /></a></div></motion.div></motion.div>;
 }
 
+function DeferredArtwork({ project, onSelect }) {
+  const [ref, ready] = useNearViewport();
+  const placeholder = <div className="project-artwork artwork-product" aria-hidden="true" />;
+  return <button ref={ref} className="project-artwork-button" onClick={onSelect} aria-label={`Read the ${project.title} case study`}>{ready ? <Suspense fallback={placeholder}><ProjectArtwork project={project} /></Suspense> : placeholder}</button>;
+}
+
 export function Projects({ projects }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All work');
@@ -138,8 +131,8 @@ export function Projects({ projects }) {
   return <section id="projects" className="work-section"><div className="page-width">
     <motion.div className="section-heading" {...reveal}><div><p className="eyebrow">SELECTED WORK</p><h2>Ideas into <em>interfaces.</em></h2></div><p>A selection of things I’ve built.<br /> Real problems, thoughtful solutions.</p></motion.div>
     <div className="project-controls"><div className="project-filters" role="group" aria-label="Filter projects">{filters.map((name) => <button key={name} aria-pressed={filter === name} className={filter === name ? 'is-active' : ''} onClick={() => setFilter(name)}>{name}</button>)}</div><label className="project-search"><Search size={17} /><span className="sr-only">Search projects</span><input type="search" value={query} placeholder="Find a project…" onChange={(event) => setQuery(event.target.value)} /></label></div>
-    <div className="work-grid">{filtered.map((project) => <motion.article key={project.title} className="work-card" {...reveal}>
-      <button className="project-artwork-button" onClick={() => setSelected(project)} aria-label={`Read the ${project.title} case study`}><ProjectArtwork project={project} /></button>
+    <div className="work-grid">{filtered.map((project, index) => <motion.article key={project.title} className="work-card" {...reveal} transition={{ ...reveal.transition, delay: (index % 3) * 0.08 }}>
+      <DeferredArtwork project={project} onSelect={() => setSelected(project)} />
       <div className="work-card-body"><div className="work-card-category"><span>{project.tech.includes('Electron') || project.tech.includes('WPF') ? 'DESKTOP APPLICATION' : project.tech.includes('Gemini API') ? 'AI APPLICATION' : 'FULL STACK APPLICATION'}</span><button className="icon-button" onClick={() => setSelected(project)} aria-label={`Read more about ${project.title}`}><Layers size={19} /></button></div><h3>{project.title.split(/\s[—–-]\s/)[0]}</h3><p>{project.description}</p><div className="tech-tags">{project.tech.slice(0, 5).map((tech) => <span key={tech}>{tech}</span>)}{project.tech.length > 5 && <span title={project.tech.slice(5).join(', ')}>+{project.tech.length - 5}</span>}</div><div className="work-card-links"><button className="text-link" onClick={() => setSelected(project)}>Explore case study <Layers size={16} /></button><div><a href={project.github} target="_blank" rel="noopener noreferrer" aria-label={`${project.title} source code`} title="Source code"><Github size={19} /></a><a href={project.link} target="_blank" rel="noopener noreferrer" aria-label={`${project.title} ${project.title.startsWith('algoloom') ? 'release' : 'website'}`} title={project.title.startsWith('algoloom') ? 'View release' : 'Visit project'}><ExternalLink size={19} /></a></div></div></div>
     </motion.article>)}</div>
     {filtered.length === 0 && <div className="project-empty"><Search size={28} /><h3>No projects found</h3><p>Try another keyword or explore all my work.</p><button className="button button-secondary" onClick={() => { setQuery(''); setFilter('All work'); }}>Reset filters</button></div>}
@@ -153,5 +146,5 @@ export function ContactForm({ formRef, onSubmit, isSubmitting, emailFallback, co
 }
 
 export function Footer() {
-  return <footer className="site-footer"><div className="page-width footer-content"><a className="brand" href="#home"><span className="brand-symbol" aria-hidden="true">p<span>.</span></span><span>pratik das<span className="brand-period">.</span></span></a><p>Thoughtfully designed. Carefully built.</p><div><a href="https://github.com/pratikdas018" target="_blank" rel="noopener noreferrer" aria-label="GitHub"><Github size={19} /></a><a href="https://www.linkedin.com/in/pratik018" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn"><Linkedin size={19} /></a><a href={EMAIL_COMPOSE_URL} target="_blank" rel="noopener noreferrer" aria-label="Email"><Mail size={19} /></a></div><span className="footer-copyright">© {new Date().getFullYear()} Pratik Chandra Das</span></div></footer>;
+  return <motion.footer className="site-footer" initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} transition={{ duration: 0.5 }}><div className="page-width footer-content"><a className="brand" href="#home"><span className="brand-symbol" aria-hidden="true">p<span>.</span></span><span>pratik das<span className="brand-period">.</span></span></a><p>Thoughtfully designed. Carefully built.</p><div><a href="https://github.com/pratikdas018" target="_blank" rel="noopener noreferrer" aria-label="GitHub"><Github size={19} /></a><a href="https://www.linkedin.com/in/pratik018" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn"><Linkedin size={19} /></a><a href={EMAIL_COMPOSE_URL} target="_blank" rel="noopener noreferrer" aria-label="Email"><Mail size={19} /></a></div><span className="footer-copyright">© {new Date().getFullYear()} Pratik Chandra Das</span></div></motion.footer>;
 }

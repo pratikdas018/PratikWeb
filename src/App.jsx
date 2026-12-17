@@ -228,6 +228,11 @@ const GitHubSection = ({ theme }) => {
       return;
     }
 
+    if (typeof IntersectionObserver === 'undefined') {
+      setShouldLoad(true);
+      return;
+    }
+
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
@@ -235,7 +240,7 @@ const GitHubSection = ({ theme }) => {
           observer.disconnect();
         }
       },
-      { rootMargin: '500px 0px' }
+      { rootMargin: '300px 0px' }
     );
 
     observer.observe(element);

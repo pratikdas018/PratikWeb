@@ -1,26 +1,12 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense } from 'react';
 import { TECHNOLOGIES, TECHNOLOGY_CATEGORIES } from '../data/technologyEcosystem';
+import { useNearViewport } from '../hooks/useNearViewport';
 
 const InteractiveEcosystem = lazy(() => import('./TechnologyEcosystem'));
 
 /** Keep the stack content in the document while deferring graph code until it is near view. */
 export default function TechnologyEcosystemDeferred({ projects = [] }) {
-  const sectionRef = useRef(null);
-  const supportsIntersectionObserver = typeof window !== 'undefined' && 'IntersectionObserver' in window;
-  const [nearViewport, setNearViewport] = useState(!supportsIntersectionObserver);
-
-  useEffect(() => {
-    const section = sectionRef.current;
-    if (!section) return undefined;
-    if (!supportsIntersectionObserver) return undefined;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      setNearViewport(true);
-      observer.disconnect();
-    }, { rootMargin: '900px 0px' });
-    observer.observe(section);
-    return () => observer.disconnect();
-  }, [supportsIntersectionObserver]);
+  const [sectionRef, nearViewport] = useNearViewport();
 
   return <div ref={sectionRef}>
     {nearViewport

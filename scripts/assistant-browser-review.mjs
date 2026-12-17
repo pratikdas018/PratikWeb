@@ -142,6 +142,8 @@ try {
   await waitFor(`!!document.querySelector('.assistant-launcher')`);
   await waitFor(`!!document.querySelector('#assistant-input')`);
   await waitFor(`parseFloat(getComputedStyle(document.querySelector('.assistant-panel')).opacity) > 0.98`);
+  assert.equal(await evaluate(`document.querySelectorAll('#ecosystem [data-tech-id]').length`), 0, 'interactive graph is deferred before scrolling');
+  assert.ok(await evaluate(`document.querySelectorAll('.project-artwork-button .project-artwork').length > 0`), 'project previews reserve their space');
   assert.match(await evaluate(`document.querySelector('.assistant-message.is-welcome')?.innerText || ''`), /Pratik’s AI guide/);
   await waitFor(`window.__speech.some(text => text.includes('Welcome!'))`);
   assert.equal(speechRequests.length, 0, 'welcome must not wait for the remote voice provider');
@@ -167,6 +169,7 @@ try {
   await call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...cursorPoint });
   await waitFor(`document.querySelector('.custom-cursor').dataset.state==='interactive'`);
   await evaluate(`document.querySelector('.project-artwork-button').scrollIntoView({block:'center'})`); await delay(400);
+  await waitFor(`!!document.querySelector('.project-artwork .artwork-caption')`);
   cursorPoint = await evaluate(`(()=>{const r=document.querySelector('.project-artwork-button').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
   await call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...cursorPoint });
   await waitFor(`document.querySelector('.custom-cursor').dataset.state==='view'`);
@@ -193,8 +196,8 @@ try {
   assert.equal(await evaluate(`document.querySelector('.portrait-label').innerText`), 'FULL STACK ENGINEER.');
   assert.equal(await evaluate(`!!document.querySelector('.toolkit-track')`), false);
   assert.equal(await evaluate(`document.querySelectorAll('#ecosystem .ecosystem-cluster').length`), 6);
-  assert.equal(await evaluate(`document.querySelectorAll('#ecosystem [data-tech-id]').length`), 27);
   await evaluate(`document.querySelector('#ecosystem').scrollIntoView({block:'start'})`); await delay(350);
+  await waitFor(`document.querySelectorAll('#ecosystem [data-tech-id]').length===27`);
   await waitFor(`document.querySelectorAll('#ecosystem .ecosystem-primary-path').length===6`);
   assert.equal(await evaluate(`document.querySelectorAll('#ecosystem .ecosystem-edge-path').length`), 0);
   assert.equal(await evaluate(`document.querySelectorAll('#ecosystem [aria-pressed="true"]').length`), 0);
