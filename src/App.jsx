@@ -4,6 +4,7 @@ import { Github, ExternalLink, Briefcase, Code2, Database, Layout, Server, X, Ar
 import { Navbar, Hero, About, Projects, ContactForm, Footer } from './components/PortfolioPresentation';
 import TechnologyEcosystem from './components/TechnologyEcosystemDeferred';
 import AssistantLauncher from './components/AssistantLauncher';
+import CustomCursor from './components/CustomCursor';
 import { useTheme } from './hooks/useTheme';
 import { CERTIFICATIONS, SKILLS, EDUCATION, PROJECTS, EXPERIENCE } from './data/portfolio';
 import { contactMailto, contactTemplateParams, contactDeliveryError, validateContact } from './lib/contact';
@@ -745,7 +746,7 @@ function App() {
   };
 
   return (
-    <MotionConfig reducedMotion="user"><div className="site-shell">
+    <MotionConfig reducedMotion="user"><CustomCursor /><div className="site-shell">
       <a href="#main-content" className="skip-link">Skip to content</a>
       <motion.div
         initial={{ opacity: 0 }}

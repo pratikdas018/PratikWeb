@@ -91,6 +91,10 @@ const PortfolioAssistant = ({ open: isOpen, onClose, initialWelcome = false, can
   const [activeMode, setActiveMode] = useState('text');
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
+  const [panelPosition, setPanelPosition] = useState(null);
+  const panelRef = useRef(null);
+  const dragRef = useRef(null);
+  const dragFrameRef = useRef(null);
   const [suggestions, setSuggestions] = useState(fallbackSuggestions);
   const scrollRef = useRef(null);
   const welcomeStartedRef = useRef(false);
@@ -114,6 +118,70 @@ const PortfolioAssistant = ({ open: isOpen, onClose, initialWelcome = false, can
   const { cancel: cancelVoice } = voice;
   const { stop: stopSpeech } = speech;
   const { cancel: cancelChat } = chat;
+
+  const movePanel = useCallback((left, top) => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    const { width, height } = panel.getBoundingClientRect();
+    const next = {
+      left: Math.max(0, Math.min(left, window.innerWidth - width)),
+      top: Math.max(0, Math.min(top, window.innerHeight - height)),
+    };
+    setPanelPosition((current) => current?.left === next.left && current?.top === next.top ? current : next);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || !panelPosition) return undefined;
+    const keepInView = () => { if (!dragRef.current) movePanel(panelPosition.left, panelPosition.top); };
+    window.addEventListener('resize', keepInView);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(keepInView);
+    if (panelRef.current) observer?.observe(panelRef.current);
+    return () => { window.removeEventListener('resize', keepInView); observer?.disconnect(); };
+  }, [isOpen, panelPosition, movePanel]);
+
+  useEffect(() => () => {
+    if (dragFrameRef.current !== null) cancelAnimationFrame(dragFrameRef.current);
+  }, []);
+
+  const startDrag = (event) => {
+    if (event.button !== 0 || event.target.closest('button')) return;
+    const rect = panelRef.current.getBoundingClientRect();
+    dragRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, width: rect.width, height: rect.height, next: { left: rect.left, top: rect.top } };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const dragPanel = (event) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    drag.next = {
+      left: Math.max(0, Math.min(drag.left + event.clientX - drag.x, window.innerWidth - drag.width)),
+      top: Math.max(0, Math.min(drag.top + event.clientY - drag.y, window.innerHeight - drag.height)),
+    };
+    if (dragFrameRef.current !== null) return;
+    dragFrameRef.current = requestAnimationFrame(() => {
+      dragFrameRef.current = null;
+      if (!panelRef.current || !dragRef.current) return;
+      const { left, top } = dragRef.current.next;
+      Object.assign(panelRef.current.style, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto' });
+    });
+  };
+  const endDrag = (event) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (dragFrameRef.current !== null) cancelAnimationFrame(dragFrameRef.current);
+    dragFrameRef.current = null;
+    dragRef.current = null;
+    movePanel(drag.next.left, drag.next.top);
+  };
+  const movePanelWithKeyboard = (event) => {
+    if (event.target !== event.currentTarget) return;
+    const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const direction = directions[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    const rect = panelRef.current.getBoundingClientRect();
+    const step = event.shiftKey ? 50 : 10;
+    movePanel(rect.left + direction[0] * step, rect.top + direction[1] * step);
+  };
 
   useEffect(() => {
     cancelRef.current = () => { cancelVoice(); stopSpeech(); cancelChat(); };
@@ -170,8 +238,8 @@ const PortfolioAssistant = ({ open: isOpen, onClose, initialWelcome = false, can
     <>
       <AnimatePresence>
         {isOpen && (
-          <motion.section className={`assistant-panel ${activeMode === 'voice' ? 'is-voice' : ''} ${isExpanded ? 'is-expanded' : ''} ${activeMode === 'text' && messages.at(-1)?.isWelcome ? 'is-intro' : ''}`} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 14 }} transition={{ duration: 0.2 }} role="dialog" aria-label="Pratik portfolio assistant" onKeyDown={(event) => { if (event.key === 'Escape') closeAssistant(); }}>
-            <header>
+          <motion.section ref={panelRef} style={panelPosition ? { left: panelPosition.left, top: panelPosition.top, right: 'auto', bottom: 'auto' } : undefined} className={`assistant-panel ${activeMode === 'voice' ? 'is-voice' : ''} ${isExpanded ? 'is-expanded' : ''} ${activeMode === 'text' && messages.at(-1)?.isWelcome ? 'is-intro' : ''}`} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 14 }} transition={{ duration: 0.2 }} role="dialog" aria-label="Pratik portfolio assistant" onKeyDown={(event) => { if (event.key === 'Escape') closeAssistant(); }}>
+            <header tabIndex={0} aria-label="Move assistant: drag or use arrow keys" onPointerDown={startDrag} onPointerMove={dragPanel} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} onKeyDown={movePanelWithKeyboard}>
               <div className="assistant-heading"><span className="assistant-avatar"><Bot size={21} /></span><div><h3>Ask about Pratik</h3><p>Your guide to the work behind the work.</p></div></div>
               <div className="assistant-header-actions">
                 <button type="button" className="icon-button" onClick={() => setIsExpanded(!isExpanded)} aria-label={isExpanded ? 'Collapse assistant' : 'Expand assistant'}>{isExpanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>

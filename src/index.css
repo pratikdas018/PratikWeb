@@ -1529,7 +1529,12 @@
     gap: 10px;
     padding: 15px;
     border-bottom: 1px solid var(--line);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
   }
+  .assistant-panel > header:active { cursor: grabbing; }
+  .assistant-panel > header:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
   .assistant-heading {
     display: flex;
     align-items: center;
@@ -2449,6 +2454,23 @@
 }
 .assistant-panel.is-intro:not(.is-expanded) {
   height: min(450px, calc(100dvh - 115px));
+}
+.custom-cursor { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; opacity: 0; transition: opacity .14s ease; }
+.custom-cursor[data-visible="true"] { opacity: 1; }
+.custom-cursor-dot, .custom-cursor-ring, .custom-cursor-ripple { position: absolute; top: 0; left: 0; pointer-events: none; will-change: transform; }
+.custom-cursor-dot > span { display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); transform: translate(-50%, -50%); }
+.custom-cursor-ring > span { display: flex; align-items: center; justify-content: center; gap: 3px; width: 30px; height: 30px; border: 1px solid var(--accent); border-radius: 50%; background: transparent; transform: translate(-50%, -50%); transition: width .2s ease, height .2s ease, background .2s ease, border-color .2s ease; }
+.custom-cursor-ring b, .custom-cursor-ring i { display: none; font-style: normal; font-size: 9px; line-height: 1; font-weight: 700; letter-spacing: .06em; }
+.custom-cursor[data-state="interactive"] .custom-cursor-ring > span { width: 44px; height: 44px; background: rgb(var(--accent-rgb) / 8%); }
+.custom-cursor[data-state="technology"] .custom-cursor-ring > span { width: 40px; height: 40px; border-width: 2px; background: rgb(var(--accent-rgb) / 12%); }
+.custom-cursor[data-state="view"] .custom-cursor-dot { opacity: 0; }
+.custom-cursor[data-state="view"] .custom-cursor-ring > span { width: 64px; height: 64px; color: var(--on-accent); background: var(--accent); }
+.custom-cursor[data-state="view"] .custom-cursor-ring b, .custom-cursor[data-state="view"] .custom-cursor-ring i { display: inline; }
+.custom-cursor-ripple > span { display: block; width: 20px; height: 20px; border: 1px solid var(--accent); border-radius: 50%; opacity: 0; transform: translate(-50%, -50%) scale(.5); }
+.custom-cursor-ripple.is-rippling > span { animation: cursor-ripple .45s ease-out forwards; }
+@keyframes cursor-ripple { 0% { opacity: .6; transform: translate(-50%, -50%) scale(.5); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(2.4); } }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  html.custom-cursor-active, html.custom-cursor-active * { cursor: none !important; }
 }
 .ecosystem-section {
   position: relative;
